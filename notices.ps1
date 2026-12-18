@@ -1,5 +1,5 @@
 $ErrorActionPreference="Stop"
-$graph = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json -Depth 100
+$graph = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
 if ($LASTEXITCODE) {throw "cargo metadata failed"}
 $licenses = @{}
 $items = foreach ($pkg in $graph.packages | Sort-Object name,version) {
