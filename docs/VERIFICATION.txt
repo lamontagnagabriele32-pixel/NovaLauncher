@@ -1,0 +1,56 @@
+    Finished `release` profile [optimized] target(s) in 1m 15s
+     Running unittests src\lib.rs (target\release\build\nova-core/48181b1f8a9a20fd\out\nova_core-48181b1f8a9a20fd.exe)
+
+running 18 tests
+test catalog::unsigned_update ... ok
+test archive::tests::paths ... ok
+test auth::mocked_entitlements ... ok
+test game::rules ... ok
+test editions::mappings ... ok
+test net::tests::cancel_and_integrity ... ok
+test tests::seasons ... ok
+test updater::signature ... ok
+test skin::preview ... ok
+test tests::isolation ... ok
+test selection::tests::local_selection ... ok
+test archive::hostile_zip ... ok
+test selection::tests::link_keeps_existing ... ok
+test archive::tests::roundtrip ... ok
+test game::live_catalog ... ok
+test selection::live_link_descriptors ... ok
+test catalog::live_modrinth ... ok
+test editions::installers ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.61s
+
+     Running unittests src\main.rs (target\release\build\nova-launcher/57ee31c1f59b620c\out\nova_launcher-57ee31c1f59b620c.exe)
+
+running 2 tests
+test desktop::tests::no_localized_errors ... ok
+test desktop::tests::png_export ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests nova_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Standalone GUI smoke test passed using a temporary store. Captures verified at 940 x 670 and 1200 x 800. The local name was entered, OptiFine, Forge and Fabric profiles were selected, and selecting the same Fabric profile twice did not create an additional record. NeoForge and Quilt selections were exercised in the picker.
+The published Forge 1.20.1 / 47.4.10 and NeoForge 1.21.1 / 21.1.200 checksums matched the downloaded installer JARs. The OptiFine 26.1.2 K1 pre2 publisher page resolved. No third-party installer or game was started.
+    Finished `release` profile [optimized] target(s) in 11.30s
+     Running unittests src\lib.rs (target\release\build\nova-core/48181b1f8a9a20fd\out\nova_core-48181b1f8a9a20fd.exe)
+
+running 1 test
+test game::live_install ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 59.76s
+
+     Running unittests src\main.rs (target\release\build\nova-launcher/57ee31c1f59b620c\out\nova_launcher-57ee31c1f59b620c.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+Per-user upgrade from 0.1.0 to 0.2.0 passed. Start menu shortcut, registered version, installed executable digest, installed GUI smoke test and unchanged official profile list verified.

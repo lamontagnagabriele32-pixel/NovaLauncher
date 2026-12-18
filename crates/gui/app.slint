@@ -1,0 +1,204 @@
+import { ScrollView, LineEdit, Slider, Palette, ComboBox } from "std-widgets.slint";
+export struct Row { title:string, info:string, key:string, actions:[string], icon:int, art:image }
+export global Style {
+ in-out property<int> season;
+ in-out property<bool> reduced;
+ out property<color> accent: season==1 ? #ff914c : season==2 ? #79dfff : #a88aff;
+ out property<color> primary: season==1 ? #bd4926 : season==2 ? #1668b0 : #734bf4;
+ out property<color> bg: season==1 ? #120e16 : season==2 ? #0a1322 : #0d0e16;
+ out property<color> pane: season==1 ? #211821 : season==2 ? #142339 : #191b28;
+ out property<[image]> icons: [@image-url("../../assets/i0.svg"),@image-url("../../assets/i1.svg"),@image-url("../../assets/i2.svg"),@image-url("../../assets/i3.svg"),@image-url("../../assets/i4.svg"),@image-url("../../assets/i5.svg"),@image-url("../../assets/i6.svg"),@image-url("../../assets/i7.svg"),@image-url("../../assets/i8.svg"),@image-url("../../assets/i9.svg"),@image-url("../../assets/i10.svg"),@image-url("../../assets/i11.svg"),@image-url("../../assets/i12.svg"),@image-url("../../assets/i13.svg"),@image-url("../../assets/i14.svg"),@image-url("../../assets/i15.svg")];
+ out property<[image]> skies: [@image-url("../../assets/sky0.svg"),@image-url("../../assets/sky1.svg"),@image-url("../../assets/sky2.svg")];
+}
+component Label inherits Text { color:#f4f4ff; font-size:14px; vertical-alignment:center; overflow:elide; }
+component Btn inherits Rectangle {
+ in property<string> label;
+ in property<bool> hot;
+ in property<bool> active;
+ in property<int> icon:-1;
+ in property<bool> left;
+ callback fire;
+ horizontal-stretch:0;
+ max-width:root.left ? 260px : max(46px,txt.preferred-width + (root.icon>=0 ? 58px : 34px));
+ min-width: max(42px,txt.preferred-width + (root.icon>=0 ? 56px : 30px));
+ height:38px; border-radius:9px;
+ background: tap.pressed ? Style.primary.darker(15%) : root.hot ? (tap.has-hover ? Style.primary.brighter(18%) : Style.primary) : root.active ? Style.primary.transparentize(0.78) : tap.has-hover ? #ffffff18 : root.left ? transparent : #ffffff0c;
+ animate background {duration:Style.reduced ? 0ms : 140ms;}
+ HorizontalLayout { padding-left:13px; padding-right:13px;spacing:10px;alignment:root.left ? start : center;
+ if root.icon>=0: Image {width:18px;height:18px;y:(parent.height - self.height)/2;source:Style.icons[root.icon];colorize:txt.color;}
+ txt:=Label{text:root.label;font-size:13px;font-weight:600;color:root.hot ? white : root.active ? Style.accent : tap.has-hover ? white : #c2c3d6;}
+ }
+ tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.fire();}}
+}
+export component App inherits Window {
+ title:"NOVA Launcher";icon:@image-url("../../assets/logo.svg");preferred-width:1200px;preferred-height:800px;min-width:940px;min-height:670px;
+ init=>{Palette.color-scheme=ColorScheme.dark;} background:Style.bg;default-font-family:"Segoe UI";default-font-size:14px;
+ in property<int> page;
+ in property<string> heading;
+ in property<string> subtitle;
+ in property<string> username; in property<color> user-color:Style.primary;
+ in property<string> profile;
+ in property<string> detail;
+ in property<string> language:"English";
+ in property<bool> splash-visible:true;
+ in property<float> splash-progress:0;
+ property<float> splash-opacity:root.splash-visible ? 1 : 0;
+ animate splash-opacity {duration:380ms;easing:ease-in-out;}
+ in property<string> play; in property<bool> offline;
+in-out property<string> nickname;
+in property<[string]> variants;
+in property<[string]> games;
+in property<[string]> builds;
+in-out property<int> variant-index;
+in-out property<int> game-index;
+in-out property<int> build-index;
+in property<string> setup-hint;
+in property<string> setup-label;
+ in property<string> activity;
+ in property<bool> busy; in property<bool> transferable;
+ in property<bool> paused;
+ in property<bool> show-search;
+ in property<bool> show-preview;
+ in property<image> preview;
+ in property<image> avatar;
+ in property<image> cover;
+ in property<[Row]> rows;
+ in property<[string]> tools;
+ in-out property<string> query;
+ in property<string> dialog;
+ in property<string> message;
+ in property<string> submit;
+ in property<[string]> fields;
+ in-out property<string> f1;in-out property<string> f2;in-out property<string> f3;in-out property<string> f4;in-out property<string> f5;
+ callback action(string,string);
+ callback rotate(float,float,float);
+ private property<[string]> pages:root.language=="Italian" ? ["Home","Libreria","Versioni","Pacchetti mod","Mod","Skin","Server","Download","Impostazioni","Backup","Notifiche","Account","Pacchetti risorse","Shader","Installazione"] : ["Home","Library","Versions","Modpacks","Mods","Skins","Servers","Downloads","Settings","Backups","Notifications","Accounts","Resource packs","Shaders","Installation"];
+ private property<length> side:root.width<1050px ? 176px : 206px;
+ Rectangle {x:0px;width:root.side;background:Style.bg.brighter(0.18);
+ VerticalLayout{padding:16px;spacing:4px;
+ HorizontalLayout {height:64px;spacing:9px;padding-left:7px;
+ Image{width:37px;height:37px;y:12px;source:@image-url("../../assets/logo.svg");}
+ Label{text:"NOVA";font-weight:900;letter-spacing:3px;font-size:22px;}
+ }
+ Label {text:root.language=="Italian" ? " SPAZIO DI LAVORO" : " WORKSPACE";height:32px;font-size:10px;letter-spacing:1.6px;color:#818399;font-weight:700;}
+ for i in [0,1,2,3,4,5,6]: Btn{left:true;label:root.pages[i];icon:i;active:root.page==i;fire=>{root.action("nav",i);}}
+ Rectangle{height:1px;background:#ffffff12;}
+ for i in [7,9,8]: Btn{left:true;label:root.pages[i];icon:i;active:root.page==i;fire=>{root.action("nav",i);}}
+ Rectangle{}
+ Rectangle{height:1px;background:#ffffff12;}
+ Rectangle{height:60px;border-radius:10px;background:account.has-hover ? #ffffff0e : transparent;
+ HorizontalLayout{padding:6px;spacing:10px;
+ Rectangle{width:36px;height:36px;y:12px;border-radius:11px;background:root.user-color;clip:true;
+ Image{width:100%;height:100%;source:root.avatar;image-fit:ImageFit.cover;}}
+ VerticalLayout{padding-top:4px;padding-bottom:4px;Label{text:root.username;font-weight:700;}Label{text:root.offline ? "OFFLINE" : "NOVA ID";font-size:11px;color:Style.accent;}}}
+ account:=TouchArea{mouse-cursor:pointer;clicked=>{root.action("nav","11");}}}
+ }}
+ Rectangle{x:root.side;width:parent.width - self.x;
+ VerticalLayout{padding-left:28px;padding-right:28px;padding-top:22px;padding-bottom:20px;spacing:18px;
+ HorizontalLayout{height:54px;spacing:10px;
+ VerticalLayout{Label{text:root.pages[root.page];font-size:27px;font-weight:700;}Label{text:root.subtitle;color:#999bb2;font-size:13px;}}
+ if root.page==0 || root.page==11: HorizontalLayout{height:40px;spacing:4px;alignment:end;
+Btn{label:"Offline";active:root.offline;hot:root.offline;fire=>{root.action("Offline","");}}
+Btn{label:"Microsoft";active:!root.offline;hot:!root.offline;fire=>{root.action("Microsoft","");}}
+}
+Btn{label:Style.season==0 ? (root.language=="Italian" ? "Normale" : "Normal") : Style.season==1 ? "Halloween" : (root.language=="Italian" ? "Natale" : "Christmas");icon:13;fire=>{root.action("nav","8");}}
+ Btn{icon:10;fire=>{root.action("nav","10");}}
+ }
+ if root.page==0: Rectangle{height:root.busy ? 199px : min(355px,root.height * 0.313);border-radius:18px;clip:true;background:Style.pane;
+ Image{width:100%;height:100%;source:root.cover.width>0 ? root.cover : Style.skies[Style.season];image-fit:fill;}
+ if root.cover.width>0: Rectangle{background:@linear-gradient(90deg,#090818ee,#09081833);}
+ if !Style.reduced && Style.season!=0: Rectangle{for i in 19: Rectangle{x:parent.width*(0.43 + mod(i*37,56)/100);y:parent.height*mod(animation-tick()/1ms/(6400 + i*320) + i*0.135,1);width:3px;height:3px;border-radius:2px;background:Style.season==1 ? #ff9949 : #ffffff99;}}
+ VerticalLayout{padding:23px;spacing:5px;
+ Label{text:"JAVA EDITION    /    "+(Style.season==1 ? "NIGHTFALL" : Style.season==2 ? "FROST" : "NOVA");font-size:11px;letter-spacing:2px;font-weight:700;color:#e3ddff;height:20px;}
+ Label{text:root.profile;font-size:34px;font-weight:800;height:49px;max-width:parent.width*0.77;}
+ Label{text:root.detail;color:#d4d0e8;height:21px;}
+ Rectangle{}
+ HorizontalLayout{height:40px;spacing:10px;alignment:start;
+ Btn{hot:true;icon:root.play=="Choose version" ? 2 : 14;label:root.play=="Choose version" ? (root.language=="Italian" ? "Sfoglia versioni" : "Browse versions") : root.play=="Install" ? (root.language=="Italian" ? "Installa" : "Install") : root.play=="Play" ? (root.language=="Italian" ? "Gioca" : "Play") : root.play=="Connect" ? (root.language=="Italian" ? "Connetti" : "Connect") : root.play;min-width:150px;max-width:180px;fire=>{if(root.play=="Choose version"){root.action("nav","2");}else{root.action(root.play,"");}}}
+ Btn{label:root.language=="Italian" ? "Libreria" : "Library";icon:1;fire=>{root.action("nav","1");}}
+ }}}
+ if root.page==0: Rectangle{height:118px;background:Style.pane;border-radius:14px;border-color:#ffffff12;border-width:1px;
+VerticalLayout {padding-left:16px;padding-right:16px;padding-top:12px;padding-bottom:10px;spacing:5px;
+HorizontalLayout{spacing:10px;height:63px;
+VerticalLayout{min-width:94px;preferred-width:115px;spacing:5px;horizontal-stretch:1;Label{text:root.offline ? (root.language=="Italian" ? "Nickname offline" : "Offline nickname") : (root.language=="Italian" ? "Nome NOVA" : "NOVA name");color:#c6c7d9;font-weight:600;font-size:12px;height:18px;}
+LineEdit{min-width:94px;preferred-width:115px;height:38px;text<=>root.nickname;placeholder-text:root.language=="Italian" ? "Inserisci un nome" : "Enter a name";accepted=>{root.action("choose","");}}}
+VerticalLayout{min-width:94px;preferred-width:115px;spacing:5px;horizontal-stretch:1;Label{text:root.language=="Italian" ? "Edizione" : "Edition";color:#c6c7d9;font-weight:600;font-size:12px;height:18px;}
+ComboBox{enabled:!root.busy;min-width:94px;preferred-width:115px;height:38px;model:root.variants;current-index<=>root.variant-index;selected(v)=>{root.action("variant",v);}}}
+VerticalLayout{min-width:94px;preferred-width:115px;spacing:5px;horizontal-stretch:1;Label{text:"Minecraft";color:#c6c7d9;font-weight:600;font-size:12px;height:18px;}
+ComboBox{enabled:!root.busy;min-width:94px;preferred-width:115px;height:38px;model:root.games;current-index<=>root.game-index;selected(v)=>{root.action("game",v);}}}
+VerticalLayout{min-width:94px;preferred-width:115px;spacing:5px;horizontal-stretch:1;Label{text:root.language=="Italian" ? "Build" : "Build";color:#c6c7d9;font-weight:600;font-size:12px;height:18px;}
+ComboBox{enabled:!root.busy;min-width:94px;preferred-width:115px;height:38px;model:root.builds;current-index<=>root.build-index;selected(v)=>{root.action("build",v);}}}
+VerticalLayout{width:107px;Rectangle{height:23px;}Btn{label:root.setup-label=="Use profile" ? (root.language=="Italian" ? "Usa profilo" : "Use profile") : root.setup-label;hot:true;width:107px;fire=>{root.action("choose","");}}}
+}
+Label{text:root.setup-hint;color:#a6a8c0;font-size:12px;height:20px;}
+}}
+if root.page==8: HorizontalLayout{height:104px;spacing:10px;
+for choice[i] in root.language=="Italian" ? ["Normale","Halloween","Natale"] : ["Normal","Halloween","Christmas"]: Rectangle{background:Style.pane;clip:true;border-radius:12px;
+Image{width:100%;height:100%;source:Style.skies[i];image-fit:fill;}
+Rectangle{background:tile.has-hover ? #ffffff18 : #0b09222b;border-radius:12px;border-width:2px;border-color:i==Style.season ? Style.accent : transparent;}
+Label{x:14px;y:65px;height:26px;text:choice;font-weight:700;}
+tile:=TouchArea{mouse-cursor:pointer;clicked=>{root.action(i==0 ? "Normal" : i==1 ? "Halloween" : "Christmas","");}}
+}}
+if root.busy: Rectangle{height:75px;border-radius:12px;background:Style.pane;
+ HorizontalLayout{padding:12px;spacing:8px;Label{text:root.activity;wrap:word-wrap;font-size:13px;}
+ if root.transferable: Btn{label:root.paused ? (root.language=="Italian" ? "Riprendi" : "Resume") : (root.language=="Italian" ? "Pausa" : "Pause");fire=>{root.action(self.label,"");}}
+ if root.transferable: Btn{label:root.language=="Italian" ? "Annulla" : "Cancel";fire=>{root.action("Cancel","");}}}}
+ HorizontalLayout{height:40px;spacing:7px;
+ if !root.show-search: Label{text:root.heading;font-weight:650;font-size:18px;}
+ if root.show-search: LineEdit{text<=>root.query;placeholder-text:root.language=="Italian" ? "Cerca" : "Search";accepted=>{root.action("Search","");}}
+ for t[i] in root.tools: Btn{label:t;hot:i==0;fire=>{root.action(t,"");}}
+ }
+ HorizontalLayout{spacing:16px;
+ if root.show-preview: Rectangle{width:min(310px,root.width*0.26);background:Style.pane;border-radius:16px;
+ VerticalLayout{padding:16px;spacing:7px;
+ Image{source:root.preview;image-fit:contain;image-rendering:pixelated;}
+ for title[i] in root.language=="Italian" ? ["Rotazione","Inclinazione","Zoom"] : ["Rotation","Tilt","Zoom"]: HorizontalLayout{height:34px;Label{text:title;width:72px;color:#babbd2;}Slider{minimum:0;maximum:100;value:i==0 ? 46 : 50;changed(v)=>{root.rotate(i,v,0);}}}
+ }}
+ ScrollView{content-width:self.visible-width;
+ VerticalLayout{spacing:9px;alignment:start;padding-right:6px;
+ for row in root.rows: Rectangle{height:76px;border-radius:13px;background:Style.pane;border-width:1px;border-color:#ffffff0b;
+ HorizontalLayout{padding:14px;spacing:9px;
+ if !root.show-preview || root.width>1180px: Rectangle{width:43px;height:43px;y:16px;background:Style.primary.transparentize(0.84);border-radius:11px;clip:true;
+ if row.art.width==0: Image{width:21px;height:21px;x:11px;y:11px;source:Style.icons[row.icon];colorize:Style.accent;}
+ if row.art.width>0: Image{width:100%;height:100%;source:row.art;image-fit:ImageFit.cover;}}
+ VerticalLayout{padding-top:3px;padding-bottom:3px;
+ Label{text:row.title;font-weight:650;font-size:15px;}
+ Label{text:row.info;color:#a6a8c0;font-size:12px;}}
+ for a in row.actions: Btn{label:a;fire=>{root.action(a,row.key);}}
+ }}}
+ }}
+ }
+ }
+ if root.dialog!="": Rectangle{background:#060611c9;TouchArea{}
+ Rectangle{width:510px;height:245px + root.fields.length*72px;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;background:Style.pane;border-radius:18px;border-width:1px;border-color:#ffffff24;
+ VerticalLayout{padding:24px;spacing:6px;Label{text:root.dialog;font-size:21px;font-weight:700;height:32px;}
+ Label{text:root.message;wrap:word-wrap;color:#c5c6db;font-size:13px;}
+ if root.fields.length>0: VerticalLayout{height:66px;Label{text:root.fields[0];height:22px;} LineEdit{text<=>root.f1;}}
+if root.fields.length>1: VerticalLayout{height:66px;Label{text:root.fields[1];height:22px;} LineEdit{text<=>root.f2;}}
+if root.fields.length>2: VerticalLayout{height:66px;Label{text:root.fields[2];height:22px;} LineEdit{text<=>root.f3;}}
+if root.fields.length>3: VerticalLayout{height:66px;Label{text:root.fields[3];height:22px;} LineEdit{text<=>root.f4;}}
+if root.fields.length>4: VerticalLayout{height:66px;Label{text:root.fields[4];height:22px;} LineEdit{text<=>root.f5;}}
+ HorizontalLayout{height:40px;alignment:end;spacing:10px;
+ Btn{label:root.submit=="" ? (root.language=="Italian" ? "Chiudi" : "Close") : (root.language=="Italian" ? "Annulla" : "Cancel");fire=>{root.action("dismiss","");}}
+ if root.submit!="": Btn{label:root.submit;hot:true;fire=>{root.action("confirm","");}}}
+ }}}
+ if root.splash-visible || root.splash-opacity>0.01: Rectangle{z:100;opacity:root.splash-opacity;visible:root.splash-opacity>0.01;background:Style.bg;
+  Rectangle{width:300px;height:180px;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+   VerticalLayout{alignment:center;spacing:14px;
+    Image{width:72px;height:72px;source:@image-url("../../assets/logo.svg");}
+    Label{text:"NOVA";font-size:28px;font-weight:900;letter-spacing:5px;horizontal-alignment:center;}
+    Rectangle{height:4px;width:240px;background:#ffffff18;border-radius:2px;
+     Rectangle{height:4px;width:240px*root.splash-progress;background:Style.accent;border-radius:2px;animate width {duration:90ms;}}
+    }
+   }
+  }
+ }
+}
+
+
+
+
+
+
+
+
