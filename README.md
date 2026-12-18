@@ -8,7 +8,12 @@ Run dist/nova-launcher.exe directly or use dist/Nova-Setup-x64.exe. Both builds 
 
 Open NOVA Launcher from the Windows Start menu after installation. On Home, type your local NOVA name, pick Edition, Minecraft and Build, then click Use profile. The main button changes to the next action for the selected installation. Link & open can add a separate installation to the official launcher after confirmation. The Microsoft account determines your in-game identity. See the [quick start](docs/USER_GUIDE.md) for installer and linking instructions.
 
-NOVA's labels, help, installer and uninstaller use English. Windows file pickers and system prompts follow the Windows display language. Third-party titles, descriptions, and user-entered names retain their original text.
+NOVA starts in English. Settings can switch the interface to Italian. Windows file pickers and system prompts follow the Windows display language. Third-party titles, descriptions, and user-entered names retain their original text.
+
+NOVA downloads and installs Vanilla, Forge, NeoForge, Fabric, Quilt and OptiFine
+files directly inside each profile. It does not run an external loader installer.
+The edition catalog refreshes automatically at startup, including new Minecraft
+and loader releases.
 
 ## Development
 
