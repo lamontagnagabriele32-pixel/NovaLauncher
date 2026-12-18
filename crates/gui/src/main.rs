@@ -105,6 +105,7 @@ struct State {
     angles: [f32; 3],
     tex: Option<image::RgbaImage>,
     online: bool,
+    provider: String,
 }
 impl State {
     fn preview(&self, w: &App) -> Result<()> {
@@ -346,7 +347,7 @@ impl State {
             }
             2 => {
                 sub = "Official Mojang catalog   /   Search version or release type".into();
-                tools = vec!["Search", "Refresh"];
+                tools = vec!["Search", "Refresh", "Custom"];
                 if offline {
                     sub = "Bundled release list   /   No network requests".into();
                     tools = vec!["Search"];
@@ -375,11 +376,7 @@ impl State {
                 }
             }
             3 => {
-                tools = if offline {
-                    vec!["New pack"]
-                } else {
-                    vec!["New pack", "Import pack"]
-                };
+                tools = vec!["New pack", "Import pack"];
                 heading = "Modpack Studio";
                 for a in db.list("modpacks")? {
                     rows.push(row(
@@ -392,23 +389,31 @@ impl State {
                             s(&a, "author"),
                             s(&a, "description")
                         ),
-                        &["Edit", "Export", "Delete"],
+                        &["Play", "Edit", "Export", "Delete"],
                     ))
                 }
             }
             4 | 12 | 13 => {
                 let t = kind(n);
                 tools = if self.online {
-                    vec!["Search", "Installed"]
+                    vec![
+                        "Search",
+                        "Installed",
+                        if self.provider == "CurseForge" {
+                            "Modrinth"
+                        } else {
+                            "CurseForge"
+                        },
+                    ]
                 } else {
                     if offline {
                         vec!["Search", "Import"]
                     } else {
-                        vec!["Search", "Import", "Modrinth"]
+                        vec!["Search", "Import", "Modrinth", "CurseForge"]
                     }
                 };
                 if self.online {
-                    sub = format!("Modrinth   /   {}", sub);
+                    sub = format!("{}   /   {}", self.provider, sub);
                     for a in &self.hits {
                         rows.push(row(
                             n,
@@ -806,6 +811,7 @@ impl State {
     fn go(&mut self, w: &App, n: i32) -> Result<()> {
         self.page = n;
         self.online = false;
+        self.provider = "Modrinth".into();
         self.hits.clear();
         w.set_query("".into());
         self.refresh(w)
@@ -1023,6 +1029,9 @@ impl State {
 "Link & open" if w.get_offline()=>self.dialog(w,"link-profile","","Link local installation","Close Minecraft Launcher. NOVA will back up its profile list and add this local installation. No files will be downloaded. Microsoft determines offline availability.","Link profile",&[],&[]),
 "Link & open"=>self.dialog(w,"link-profile","","Link to Minecraft Launcher","Close Minecraft Launcher first. NOVA will back up its profile list and add a separate installation using this game folder. Missing Fabric or Quilt descriptors will be added. Sign in through Microsoft to play.","Link profile",&[],&[]),
 "installer"|"link-profile"|"Refresh editions"=>return self.job(w,a,k,me),
+"Custom" if n == 2 => {
+    self.dialog(w,"save-profile","","Custom version","Create a version with an exact Minecraft ID and loader. The catalog updates automatically.","Create",&["Display name","Minecraft version","Loader (Vanilla, Forge, NeoForge, Fabric, Quilt or OptiFine)","Loader version","Description"],&["Custom Minecraft","","Vanilla","",""])
+}
 "New installation" | "Create" | "Edit" if matches!(n, 0 | 1 | 2 | 14) => {
                 let ver = if a == "Create" { k } else { s(&v, "version") };let suggested=if a=="Create"{format!("Minecraft {ver}")}else{s(&v,"name").to_owned()};
                 self.dialog(w,"save-profile",if a=="Edit"{k}else{""},"Installation","Choose a modern release from Versions or enter its exact ID. Changing the game version requires a new installation.","Save",&["Display name","Minecraft version","Loader (Vanilla, Forge, NeoForge, Fabric, Quilt or OptiFine)","Loader version (blank for recommended)","Description"],&[&suggested,ver,v["loader"].as_str().unwrap_or("Vanilla"),s(&v,"build"),s(&v,"description")])
@@ -1091,6 +1100,11 @@ impl State {
                 p["ram"] = json!(ram);
                 p["resolution"] = json!(z);
                 db.put("profiles", &pk, p)?
+            }
+            "Play" if n == 3 => {
+                let pack = db.get("modpacks", k)?;
+                db.set("selected", required(&pack, "profile")?)?;
+                return self.job(w, "Play", "", me);
             }
             "New pack" | "Edit" if n == 3 || a == "New pack" => {
                 ensure!(!pk.is_empty(), "Choose an installation first");
@@ -1333,7 +1347,8 @@ impl State {
                 self.online = false;
                 w.set_query("".into())
             }
-            "Modrinth" => {
+            "Modrinth" | "CurseForge" => {
+                self.provider = a.into();
                 self.online = true;
                 return self.job(w, "Search", "", me);
             }
@@ -1425,6 +1440,7 @@ impl State {
         let root = self.db.root.clone();
         let kind = kind(self.page);
         let query = w.get_query().to_string();
+        let provider = self.provider.clone();
         let label = w.get_f1().to_string();
         let candidate = self.candidate.clone();
         let k = key.to_owned();
@@ -1462,8 +1478,8 @@ impl State {
 "Check updates" => return updater::check(&c).await,
                     "install-update" => updater::install(&db, &c, &ctrl, &candidate).await?,
                     "Refresh" => return Ok(V::Array(game::versions(&c).await?)),
-                    "Search" => return Ok(V::Array(catalog::search(&c, &query, &p, kind).await?)),
-                    "Review" => return catalog::plan(&db,&c, &k, &p, kind).await,
+                    "Search" => return Ok(V::Array(catalog::search_provider(&c, &query, &p, kind, &provider).await?)),
+                    "Review" => return catalog::plan_provider(&db,&c, &k, &p, kind, &provider).await,
                     "download" => catalog::install(&db, &c, &candidate, &ctrl).await?,
                     "Sign in" | "upload" => {
                         let user = auth::login(&c, &ctrl, task == "Sign in").await?;
@@ -1686,6 +1702,7 @@ fn run() -> Result<()> {
         angles: [46., 50., 50.],
         tex: None,
         online: false,
+        provider: "Modrinth".into(),
     }));
     let w = App::new()?;
     w.set_splash_visible(true);

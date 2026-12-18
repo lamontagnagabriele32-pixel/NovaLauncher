@@ -15,6 +15,12 @@ files directly inside each profile. It does not run an external loader installer
 The edition catalog refreshes automatically at startup, including new Minecraft
 and loader releases.
 
+The Mods page can search Modrinth or CurseForge. CurseForge requests use the
+`NOVA_CURSEFORGE_KEY` build secret; the key is never stored in source or in the
+public repository. Modpack Studio imports CurseForge or Modrinth archives into
+a new playable profile, and its Play action starts the associated profile.
+Versions can also create exact custom Minecraft/loader combinations.
+
 ## Development
 
 Use stable Rust for x86_64-pc-windows-msvc, MSVC Build Tools and a Windows SDK. Run from the workspace root.

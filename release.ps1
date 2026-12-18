@@ -48,6 +48,7 @@ New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot '.cargo') | Out-Nul
 [env]
 NOVA_UPDATE_URL = "$url"
 NOVA_UPDATE_KEY = "$public"
+NOVA_CURSEFORGE_KEY = "$($env:NOVA_CURSEFORGE_KEY)"
 "@ | Set-Content -Path (Join-Path $PSScriptRoot '.cargo\config.toml') -Encoding utf8
 Write-Output "Release channel: $url"
 

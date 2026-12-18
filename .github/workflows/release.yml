@@ -26,6 +26,8 @@ jobs:
           [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\release.key", [Convert]::FromBase64String($env:NOVA_RELEASE_KEY_BASE64))
       - name: Build, package and sign
         shell: powershell
+        env:
+          NOVA_CURSEFORGE_KEY: ${{ secrets.NOVA_CURSEFORGE_KEY }}
         run: |
           $channel = "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
           ./release.ps1 -ChannelUrl $channel -KeyFile "$env:RUNNER_TEMP\release.key"

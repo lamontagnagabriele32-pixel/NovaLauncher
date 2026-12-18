@@ -285,8 +285,7 @@ async fn curseforge(m: &V, ctrl: &net::Control) -> Result<V> {
             && m["overrides"] == "overrides",
         "Unsupported CurseForge format"
     );
-    let key =
-        std::env::var("NOVA_CURSEFORGE_KEY").context("CurseForge requires a licensed API key")?;
+    let key = net::curseforge_key()?;
     let c = net::client()?;
     let mc = game::version(required(&m["minecraft"], "version")?)?;
     let mut d = json!({"minecraft":mc});

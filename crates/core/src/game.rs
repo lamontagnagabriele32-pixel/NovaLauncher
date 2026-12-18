@@ -7,6 +7,7 @@ use std::{
     path::Path,
     process::Command,
 };
+use walkdir::WalkDir;
 pub const MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 pub async fn versions(c: &Client) -> Result<Vec<V>> {
     let mut v = json_url(c, MANIFEST).await?;
@@ -165,6 +166,27 @@ fn push(out: &mut Vec<String>, text: &str, values: &[(&str, String)]) {
         out.push(substitute(token, values));
     }
 }
+fn server_args(address: &str) -> Result<Vec<String>> {
+    let (host, port) = address
+        .rsplit_once(':')
+        .map(|(host, port)| (host, port))
+        .unwrap_or((address, "25565"));
+    ensure!(
+        !host.is_empty()
+            && host.len() <= 253
+            && host
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c))
+            && port.parse::<u16>().is_ok_and(|p| p > 0),
+        "Invalid server address"
+    );
+    Ok(vec![
+        "--server".into(),
+        host.into(),
+        "--port".into(),
+        port.into(),
+    ])
+}
 /// Looks for an option in the game arguments. The value of a rule entry can
 /// be a single string or a list of strings.
 fn has_option(list: &V, name: &str) -> bool {
@@ -213,19 +235,58 @@ async fn loader(
     cache: &Path,
     game_dir: &Path,
     files: &mut Vec<FileSpec>,
+    java: &Path,
     ctrl: &Control,
-) -> Result<(String, Vec<String>, Vec<String>)> {
+) -> Result<(String, Vec<String>, Vec<String>, Option<String>)> {
     if s(p, "loader") == "Vanilla" {
-        return Ok(("net.minecraft.client.main.Main".into(), vec![], vec![]));
+        return Ok(("net.minecraft.client.main.Main".into(), vec![], vec![], None));
     }
     if matches!(s(p, "loader"), "Forge" | "NeoForge") {
         let installer = editions::installer(c, cache, p, ctrl).await?;
+        let temp = tempfile::tempdir_in(cache)?;
+        prepare_official_dir(cache, temp.path(), required(p, "version")?)?;
+        let output = Command::new(java)
+            .creation_flags(0x08000000)
+            .arg("-jar")
+            .arg(&installer)
+            .arg("--installClient")
+            .arg(temp.path())
+            .output()
+            .context("Loader processor failed to start")?;
+        ensure!(
+            output.status.success(),
+            "Loader processor failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
         let profile = jar_json(&installer, "version.json")?;
+        let id = required(&profile, "id")?;
+        let generated = match s(p, "loader") {
+            "Forge" => temp.path().join("libraries").join("net/minecraftforge/forge")
+                .join(format!("{}-{}", required(p, "version")?, required(p, "build")?))
+                .join(format!(
+                    "forge-{}-{}-client.jar",
+                    required(p, "version")?,
+                    required(p, "build")?
+                )),
+            "NeoForge" => temp.path().join("libraries").join("net/neoforged/neoforge")
+                .join(required(p, "build")?)
+                .join(format!("neoforge-{}-universal.jar", required(p, "build")?)),
+            _ => unreachable!(),
+        };
+        let profile_jar = temp.path().join("versions").join(id).join(format!("{id}.jar"));
+        fs::create_dir_all(profile_jar.parent().context("Missing profile jar folder")?)?;
+        fs::copy(generated, &profile_jar)?;
+        copy_tree(&temp.path().join("versions"), &game_dir.join("versions"))?;
+        copy_tree(&temp.path().join("libraries"), &game_dir.join("libraries"))?;
         write_profile(game_dir, &profile)?;
-        let universal = editions::universal(c, p, game_dir).await?;
         let parts = profile_parts(c, &profile, game_dir, files).await?;
-        files.push(universal);
-        return Ok(parts);
+        return Ok((
+            parts.0,
+            parts.1,
+            parts.2,
+            Some(required(&profile, "id")?.into()),
+        ));
     }
     if s(p, "loader") == "OptiFine" {
         let jar = editions::installer(c, cache, p, ctrl).await?;
@@ -254,7 +315,13 @@ async fn loader(
             }]
         });
         write_profile(game_dir, &profile)?;
-        return profile_parts(c, &profile, game_dir, files).await;
+        let parts = profile_parts(c, &profile, game_dir, files).await?;
+        return Ok((
+            parts.0,
+            parts.1,
+            parts.2,
+            Some(required(&profile, "id")?.into()),
+        ));
     }
     let (host, main) = loader_info(p)?;
     let mc = version(required(p, "version")?)?;
@@ -330,12 +397,47 @@ async fn loader(
             extra.push(arg.to_owned());
         }
     }
-    Ok((main.into(), extra, vec![]))
+    Ok((main.into(), extra, vec![], None))
 }
 fn jar_json(path: &Path, name: &str) -> Result<V> {
     let mut jar = zip::ZipArchive::new(fs::File::open(path)?)?;
     let mut entry = jar.by_name(name).context("Missing loader profile")?;
     Ok(serde_json::from_reader(&mut entry)?)
+}
+fn prepare_official_dir(cache: &Path, game_dir: &Path, mc: &str) -> Result<()> {
+    let versions = game_dir.join("versions").join(mc);
+    fs::create_dir_all(&versions)?;
+    fs::copy(cache.join("version.json"), versions.join(format!("{mc}.json")))?;
+    fs::copy(cache.join("client.jar"), versions.join(format!("{mc}.jar")))?;
+    fs::write(
+        game_dir.join("launcher_profiles.json"),
+        json!({
+            "profiles": {
+                "nova": {
+                    "name": "NOVA",
+                    "lastVersionId": mc,
+                    "gameDir": game_dir.display().to_string()
+                }
+            }
+        })
+        .to_string(),
+    )?;
+    Ok(())
+}
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    ensure!(from.is_dir(), "Loader processor did not create {}", from.display());
+    for entry in WalkDir::new(from) {
+        let entry = entry?;
+        let rel = entry.path().strip_prefix(from)?;
+        let target = to.join(rel);
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(target)?;
+        } else {
+            fs::create_dir_all(target.parent().context("Missing copy destination")?)?;
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 fn write_profile(game_dir: &Path, profile: &V) -> Result<()> {
     let id = required(profile, "id")?;
@@ -589,9 +691,28 @@ pub async fn prepare(
         cache.join("client.jar"),
     )?);
     fetch(c, files.clone(), limit, ctrl).await?;
-    let (main, extra_jvm, extra_game) =
-        loader(c, p, &cache, &base, &mut files, ctrl).await?;
-    let cp = std::env::join_paths(files.iter().map(|f| &f.path))?;
+    let (main, extra_jvm, extra_game, profile_id) =
+        loader(c, p, &cache, &base, &mut files, &java, ctrl).await?;
+    let version_name = match s(p, "loader") {
+        "Forge" => format!("{mc}-forge-{}", required(p, "build")?),
+        "NeoForge" => format!("neoforge-{}", required(p, "build")?),
+        "OptiFine" => format!("{mc}-OptiFine_HD_U_{}", required(p, "build")?),
+        "Fabric" => format!("fabric-loader-{}-{mc}", required(p, "build")?),
+        "Quilt" => format!("quilt-loader-{}-{mc}", required(p, "build")?),
+        _ => mc.clone(),
+    };
+    let profile_jar = profile_id
+        .filter(|_| matches!(s(p, "loader"), "Forge" | "NeoForge"))
+        .map(|id| base.join("versions").join(&id).join(format!("{id}.jar")));
+    if let Some(path) = &profile_jar {
+        ensure!(path.is_file(), "Loader processor did not create {}", path.display());
+    }
+    if profile_jar.is_some() {
+        files.retain(|f| f.path != cache.join("client.jar"));
+    }
+    let cp = std::env::join_paths(
+        files.iter().map(|f| &f.path).chain(profile_jar.iter()),
+    )?;
     let sep = if cfg!(windows) { ";" } else { ":" };
     // The template needs the classpath as text, the argument needs it as a path.
     let cp_text = cp.to_string_lossy().into_owned();
@@ -653,7 +774,7 @@ pub async fn prepare(
         ("launcher_version", env!("CARGO_PKG_VERSION").into()),
         ("classpath", cp_text.clone()),
         ("auth_player_name", user.name.clone()),
-        ("version_name", s(&v, "id").into()),
+        ("version_name", version_name),
         ("game_directory", base.display().to_string()),
         ("assets_root", assets.display().to_string()),
         ("assets_index_name", idx.to_owned()),
@@ -697,7 +818,17 @@ pub async fn prepare(
     );
     let mut jvm = expand(&v["arguments"]["jvm"], &features, &values);
     jvm.retain(|a| !a.is_empty());
-    jvm.extend(extra_jvm.into_iter().map(|a| substitute(&a, &values)));
+    jvm.extend(extra_jvm.into_iter().map(|a| {
+        let arg = substitute(&a, &values);
+        if matches!(s(p, "loader"), "Forge" | "NeoForge")
+            && arg.starts_with("-DignoreList=")
+            && !arg.contains("client-srg.jar")
+        {
+            arg.replacen("client-extra,", "client-extra,client-srg.jar,", 1)
+        } else {
+            arg
+        }
+    }));
     if !jvm.iter().any(|a| a == "-cp") {
         jvm.push("-cp".into());
         jvm.push(cp_text);
@@ -705,6 +836,9 @@ pub async fn prepare(
     let mut game = expand(&v["arguments"]["game"], &features, &values);
     for arg in extra_game {
         push(&mut game, &arg, &values);
+    }
+    if let Some(address) = server {
+        game.extend(server_args(&address)?);
     }
     let mut args = Vec::with_capacity(game.len());
     let mut index = 0;
@@ -825,6 +959,20 @@ fn template_arguments() {
         ]
     );
 }
+#[test]
+fn direct_server_arguments() -> Result<()> {
+    assert_eq!(
+        server_args("localhost:25565")?,
+        ["--server", "localhost", "--port", "25565"]
+    );
+    assert_eq!(
+        server_args("play.example.com")?,
+        ["--server", "play.example.com", "--port", "25565"]
+    );
+    assert!(server_args("bad host:25565").is_err());
+    assert!(server_args("localhost:0").is_err());
+    Ok(())
+}
 #[tokio::test]
 #[ignore]
 async fn live_catalog() -> Result<()> {
@@ -904,7 +1052,7 @@ async fn live_internal_loaders() -> Result<()> {
     let c = client()?;
     let ctrl = Control::default();
     for (loader, mc, build) in [
-        ("Forge", "1.20.1", "47.4.10"),
+        ("Forge", "1.20.1", "47.4.28"),
         ("NeoForge", "1.21.1", "21.1.200"),
         ("OptiFine", "1.20.1", "I6"),
     ] {
@@ -945,6 +1093,7 @@ async fn live_internal_loaders() -> Result<()> {
                 if text.contains("textures-atlas") || text.contains("OpenGL initialized") {
                     break;
                 }
+
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
@@ -953,5 +1102,50 @@ async fn live_internal_loaders() -> Result<()> {
             "{loader} did not reach the main window:\n{text}"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_forge_server_connect() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Store::open(tmp.path().into())?;
+    db.create(json!({
+        "name": "Forge server test",
+        "version": "1.20.1",
+        "loader": "Forge",
+        "build": "47.4.28",
+    }))?;
+    let mut p = db.profile()?;
+    let c = client()?;
+    let ctrl = Control::default();
+    let dir = db.dir(required(&p, "id")?)?;
+    let log = dir.join("logs").join("latest.log");
+    let _ = fs::remove_file(&log);
+    prepare(
+        &db,
+        &c,
+        &ctrl,
+        &mut p,
+        Some(auth::local("NovaTester")?),
+        Some("localhost:25565".into()),
+    )
+    .await?;
+    let mut text = String::new();
+    for _ in 0..180 {
+        if let Ok(bytes) = fs::read(&log) {
+            text = String::from_utf8_lossy(&bytes).into_owned();
+            if text.contains("textures-atlas") || text.contains("OpenGL initialized") {
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    ensure!(
+        text.contains("--quickPlayMultiplayer")
+            && text.contains("localhost:25565")
+            && !text.contains("Exception in thread \"main\""),
+        "Direct server arguments did not reach the client:\n{text}"
+    );
     Ok(())
 }

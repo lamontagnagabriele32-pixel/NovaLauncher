@@ -58,6 +58,65 @@ pub async fn search(c: &Client, q: &str, p: &V, kind: &str) -> Result<Vec<V>> {
         .await?;
     Ok(r["hits"].as_array().context("Search unavailable")?.clone())
 }
+async fn curseforge_search(c: &Client, q: &str, p: &V, kind: &str) -> Result<Vec<V>> {
+    let (class_id, ty) = match kind {
+        "resourcepacks" => ("12", "resourcepack"),
+        "shaders" => ("6552", "shader"),
+        _ => ("6", "mod"),
+    };
+    let mut req = c
+        .get("https://api.curseforge.com/v1/mods/search")
+        .header("x-api-key", net::curseforge_key()?)
+        .query(&[
+            ("gameId", "432"),
+            ("classId", class_id),
+            ("searchFilter", q),
+            ("sortField", "2"),
+            ("sortOrder", "desc"),
+            ("pageSize", "30"),
+            ("gameVersion", required(p, "version")?),
+        ]);
+    if ty == "mod" {
+        ensure!(
+            p["loader"] != "Vanilla",
+            "Select a mod loader in Library first"
+        );
+        req = req.query(&[("modLoaderType", s(p, "loader"))]);
+    }
+    let response: V = req.send().await?.error_for_status()?.json().await?;
+    let data = response["data"]
+        .as_array()
+        .context("CurseForge search unavailable")?;
+    Ok(data
+        .iter()
+        .map(|item| {
+            let author = item["authors"]
+                .as_array()
+                .and_then(|a| a.first())
+                .and_then(|a| a["name"].as_str())
+                .unwrap_or("");
+            json!({
+                "project_id": item["id"],
+                "title": item["name"],
+                "author": author,
+                "description": item["summary"],
+            })
+        })
+        .collect())
+}
+pub async fn search_provider(
+    c: &Client,
+    q: &str,
+    p: &V,
+    kind: &str,
+    provider: &str,
+) -> Result<Vec<V>> {
+    if provider == "CurseForge" {
+        curseforge_search(c, q, p, kind).await
+    } else {
+        search(c, q, p, kind).await
+    }
+}
 pub async fn resolve(c: &Client, project: &str, p: &V, kind: &str) -> Result<V> {
     let mut req = c
         .get(format!(
@@ -101,7 +160,82 @@ pub async fn resolve(c: &Client, project: &str, p: &V, kind: &str) -> Result<V> 
         json!({"name":name,"project":project,"url":file["url"],"size":file["size"],"hash":file["hashes"]["sha512"],"deps":v["dependencies"],"version_id":v["id"],"dependencies":deps,"profile":p["id"],"version":v["version_number"],"kind":kind}),
     )
 }
+async fn resolve_curseforge(c: &Client, project: &str, p: &V, kind: &str) -> Result<V> {
+    game::version(project)?;
+    let mut req = c
+        .get(format!("https://api.curseforge.com/v1/mods/{project}/files"))
+        .header("x-api-key", net::curseforge_key()?)
+        .query(&[
+            ("gameVersion", required(p, "version")?),
+            ("pageSize", "50"),
+        ]);
+    if kind == "mods" {
+        req = req.query(&[("modLoaderType", s(p, "loader"))]);
+    }
+    let response: V = req.send().await?.error_for_status()?.json().await?;
+    let file = response["data"]
+        .as_array()
+        .context("CurseForge files unavailable")?
+        .iter()
+        .find(|f| {
+            f["releaseType"] == 1
+                && f["fileName"].as_str().is_some_and(|n| n.ends_with(".jar"))
+                && f["downloadUrl"].is_string()
+        })
+        .context("No matching CurseForge release")?;
+    let name = safe(required(file, "fileName")?)?;
+    let hash = file["hashes"]
+        .as_array()
+        .and_then(|a| a.iter().find(|h| h["algo"] == 1))
+        .context("No SHA-1 supplied")?;
+    let deps = file["dependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|dep| {
+            let project_id = dep["modId"].as_u64()?.to_string();
+            let dependency_type = match dep["relationType"].as_u64()? {
+                3 => "required",
+                4 => "incompatible",
+                _ => return None,
+            };
+            Some(json!({
+                "dependency_type": dependency_type,
+                "project_id": project_id,
+                "version_id": "",
+            }))
+        })
+        .collect::<Vec<_>>();
+    let dependency_text = deps
+        .iter()
+        .map(|d| format!("{} {}", s(d, "dependency_type"), s(d, "project_id")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(json!({
+        "name": name,
+        "project": project,
+        "url": required(file, "downloadUrl")?,
+        "size": file["fileLength"],
+        "hash": required(hash, "value")?,
+        "deps": deps,
+        "version_id": file["id"],
+        "dependencies": dependency_text,
+        "profile": p["id"],
+        "version": file["displayName"],
+        "kind": kind,
+    }))
+}
 pub async fn plan(db: &Store, c: &Client, project: &str, p: &V, kind: &str) -> Result<V> {
+    plan_provider(db, c, project, p, kind, "Modrinth").await
+}
+pub async fn plan_provider(
+    db: &Store,
+    c: &Client,
+    project: &str,
+    p: &V,
+    kind: &str,
+    provider: &str,
+) -> Result<V> {
     use std::collections::{BTreeMap, VecDeque};
     let root = db.dir(required(p, "id")?)?;
     let mut known = BTreeMap::new();
@@ -112,8 +246,9 @@ pub async fn plan(db: &Store, c: &Client, project: &str, p: &V, kind: &str) -> R
             let proj = s(item, "project");
             if !proj.is_empty()
                 && path.is_file()
-                && s(item, "hash").len() == 128
-                && net::hash(fs::File::open(path)?, 128)? == s(item, "hash")
+                && matches!(s(item, "hash").len(), 40 | 128)
+                && net::hash(fs::File::open(path)?, s(item, "hash").len())?
+                    == s(item, "hash")
             {
                 known.insert(proj.to_owned(), s(item, "version_id").to_owned());
                 if let Some(deps) = item["deps"].as_array() {
@@ -144,7 +279,11 @@ pub async fn plan(db: &Store, c: &Client, project: &str, p: &V, kind: &str) -> R
             files.len() < 12,
             "Too many dependencies. Install required projects separately."
         );
-        let entry = resolve(c, &proj, p, kind).await?;
+        let entry = if provider == "CurseForge" {
+            resolve_curseforge(c, &proj, p, kind).await?
+        } else {
+            resolve(c, &proj, p, kind).await?
+        };
         ensure!(
             pin.is_empty() || entry["version_id"] == pin,
             "A dependency requires a different version of {proj}"

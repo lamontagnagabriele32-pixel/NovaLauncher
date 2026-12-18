@@ -26,6 +26,19 @@ pub fn client() -> Result<Client> {
         .connect_timeout(Duration::from_secs(15))
         .build()?)
 }
+pub fn curseforge_key() -> Result<String> {
+    const COMPILED: Option<&str> = option_env!("NOVA_CURSEFORGE_KEY");
+    let key = std::env::var("NOVA_CURSEFORGE_KEY")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| COMPILED.map(str::to_owned))
+        .context("CurseForge requires a licensed API key")?;
+    ensure!(
+        key.len() <= 256 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"$.-_".contains(&b)),
+        "Invalid CurseForge API key"
+    );
+    Ok(key)
+}
 pub fn trusted(url: &str) -> Result<Url> {
     let u = Url::parse(url)?;
     ensure!(
